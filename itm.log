@@ -1,0 +1,11 @@
+Starting I2C reset...
+I2C disabled
+I2C re-enabled
+ISR after reset: 0x00000001
+ISR before START: 0x00000001
+ADDR timeout - slave not responding ?
+ISR: 0x00008003
+Waiting for tc address...
+TX buffer ready...
+Waiting for RXNE buffer ready...
+0x4F - 0b01000000
