@@ -246,6 +246,29 @@ Stage 2 (Read):
       - AUTOEND=1: TC is set, and hardware automatically triggers STOP
 
 ---
+## 6. Receive the Data from Slave (LSM303AGR)
+
+```rust
+// Wait for receive buffer to have data (RXNE = Receive Not Empty)
+while i2c1.isr.read().rxne().bit_is_clear() {}
+
+// Read data from slave
+let received_data = i2c1.rxdr.read().rxdata().bits();
+``` 
+### What RXNE == 1 confirms:
+* 🟢 **Data Available:** The receive buffer has a full byte of data ready to read.
+* 📥 **Ready to Read:** Hardware has finished receiving the byte from the slave.
+
+![i2c_isr_menu.png](docs/screen_shot/i2c_isr_menu.png)
+![ic2_isr_rxne_define.png](docs/screen_shot/ic2_isr_rxne_define.png)
+
+### What `RXDR` (Receive Data Register) does:
+* 🟢 **Receive Data Register:** Holds the byte received from the slave device.
+* 📤 **Next Step:** Hardware automatically shifts in the byte from the bus into RXDR
+* 📦 **Total:** 8 bits + ACK bit sent by hardware on the bus.
+
+![i2c_rxdr.png](docs/screen_shot/i2c_rxdr.png)
+---
 ## 📌 Summary
 
 | Step | Code Responsible | Action Taken |
@@ -255,6 +278,7 @@ Stage 2 (Read):
 | **3. Wait for ACK** | `while addr().bit_is_clear()` | **Software** blocks until slave acknowledges the address. |
 | **4. Send Register Address** | `txdr.write()` | **Hardware** automatically shifts out the register address byte and handles ACK/NACK. |
 | **5. Wait for Transmission Complete** | `while tc().bit_is_clear()` | **Software** blocks until the last byte has been fully transmitted. |
+| **6. Receive Data** | `while rxne().bit_is_clear()` + `rxdr.read()` | **Hardware** automatically shifts in the received byte from the slave into RXDR. |
 > 💡 **Key Takeaway:** You don't manually shift out bits. Writing to `CR2` hands control off to the STM32 I2C hardware engine!
 
 ---
