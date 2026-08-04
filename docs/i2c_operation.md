@@ -64,7 +64,9 @@ w.rd_wrn().set_bit();   // Read mode (1)
 // Receive data byte from slave
 
 ```
+![i2c_cr2_data_sheet.png](docs/screen_shot/i2c_cr2_data_sheet.png)
 
+![rd_wrn_info.png](docs/screen_shot/rd_wrn_info.png)
 * * *
 
 ---
@@ -80,7 +82,7 @@ When working with the STM32F3 I2C peripheral, hardware handles the bit-banging l
 Writing to the `CR2` (Control Register 2) automatically triggers the hardware sequence:
 
 ```rust
-// Lines 24-28: Configure & Start
+// Configure & Start
 i2c1.cr2.write(|w| {
     w.start().set_bit();          // 1. Trigger START condition
     w.sadd().bits(MAGNETOMETER);  // 2. Load 7-bit slave address (0b0011110 = 0x1E)
@@ -104,7 +106,7 @@ i2c1.cr2.write(|w| {
 Before writing data, the core must poll the **TXIS** (*Transmit Interrupt Status*) flag in the `ISR` register to confirm the slave accepted the address packet:
 
 ```rust
-// Line 30: Wait for hardware buffer ready
+// Wait for hardware buffer ready
 while i2c1.isr.read().txis().bit_is_clear() {}
 
 ```
@@ -115,14 +117,96 @@ while i2c1.isr.read().txis().bit_is_clear() {}
 * 🤝 **Slave Acknowledged:** The target slave responded with an **ACK**.
 * 📤 **TX Buffer Ready:** Hardware is ready to accept the next byte into `TXDR`.
 
+![i2c_isr_menu.png](docs/screen_shot/i2c_isr_menu.png)
+![i2c_isr_txis_define.png](docs/screen_shot/i2c_isr_txis_define.png)
 ---
+## ⏳ 3. Waiting for Slave (ACK) Acknowledgment (LSM303AGR)
 
+Waiting for the slave to acknowledge the address is crucial. The master must ensure the slave is ready to receive data before proceeding.
+
+```rust
+// Wait for slave acknowledgment
+while i2c1.isr.read().addr().bit_is_clear() {}
+```
+### What `ADDR == 1` confirms:
+
+* 🟢 **Address Acknowledged:** The slave has acknowledged the address.
+* 📤 **Ready for Data:** The slave is ready to receive or send data.
+
+![i2c_isr_menu.png](docs/screen_shot/i2c_isr_menu.png)
+
+![i2c_isr_addr_define.png](docs/screen_shot/i2c_isr_addr_define.png)
+---
+## 4. Send the Register Address (0x4F/(WHO_AM_I_M)) to the Slave (LSM303AGR)
+```rust
+// Send register address to slave
+i2c1.txdr.write(|w| w.txdata().bits(0x4F)); // WHO_AM_I_M register address
+``` 
+### What `TXDR` (Transmit Data Register) does:
+
+* 🟢 **Transmit Data Register:** Data Buffering - Holds the byte to be transmitted across the I2C bus.
+* 📤 **Next Step:** Hardware automatically shifts out the byte on the bus.
+  * Hardware Shift Engine: Writing to TXDR automatically triggers the hardware state machine to shift out the 8 bits (MSB first) onto SDA.
+* 📦 **Total:** 8 bits + ACK bit sent by hardware on the bus.
+  * ACK Handling: The hardware automatically clocks a 9th bit cycle to receive the ACK/NACK response from the slave device.
+
+> ⚡ **Key Takeaway:** You don't manually shift out bits. Writing to `TXDR` hands control off to the STM32 I2C hardware engine!
+> 
+> Important: Always verify that TXIS == 1 before writing to TXDR to ensure the transmit buffer is clear and ready for the next payload.
+
+![i2c_txdr.png](docs/screen_shot/i2c_txdr.png)
+
+You can tell it require TXE (Transmit Data Register Empty) to be set before writing to TXDR, but in this case,
+TXIS is the more relevant flag for confirming that the hardware is ready to accept the next byte.
+
+---
+## TXE vs TXIS
+
+Both flags indicate the **Transmit Data Register is empty and ready**, but they represent **different conditions**:
+
+| Flag | Meaning | When Set |
+|------|---------|----------|
+| **TXE** | Transmit Data Register Empty | Register is empty and ready to accept data |
+| **TXIS** | Transmit Interrupt Status | Register is empty AND the slave has **acknowledged the address** |
+
+## Key Difference
+
+**TXIS is a superset of TXE.** When TXIS is set, it means:
+1. ✅ The transmit buffer is empty (like TXE)
+2. ✅ **AND** the slave has already acknowledged the address broadcast
+
+In your code, you're waiting for **TXIS** (not TXE):
+
+```rust
+while i2c1.isr.read().txis().bit_is_clear() {
+    txis_timeout += 1;
+    // ...
+}
+```
+
+This is the **correct approach** for I2C register reads because:
+
+- **TXIS confirms:** The slave acknowledged your address broadcast, and the hardware is ready for the next byte
+- **TXE alone would not guarantee:** The slave has acknowledged yet—you might write data before the slave is ready
+
+## Timeline 
+
+```
+1. CR2.START set → Hardware broadcasts address
+2. Poll TXIS → Wait for slave ACK (hardware sets TXIS when ACK received)
+3. TXDR write → Send register address byte
+4. Poll TC → Wait for transmission complete
+```
+- So -> TXIS being set means both TXE is set **AND** the address has been acknowledged. TXE alone doesn't guarantee the slave is ready—TXIS does.
+---
 ## 📌 Summary
 
 | Step | Code Responsible | Action Taken |
 | --- | --- | --- |
 | **1. Broadcast** | `sadd` + `rd_wrn` + `start()` | **Hardware** automatically generates START, sends address, and sets mode. |
 | **2. Wait** | `while txis().bit_is_clear()` | **Software** blocks until hardware confirms slave **ACK** and ready status. |
+| **3. Wait for ACK** | `while addr().bit_is_clear()` | **Software** blocks until slave acknowledges the address. |
+| **4. Send Register Address** | `txdr.write()` | **Hardware** automatically shifts out the register address byte and handles ACK/NACK. |
 
 > 💡 **Key Takeaway:** You don't manually shift out bits. Writing to `CR2` hands control off to the STM32 I2C hardware engine!
 
