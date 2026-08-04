@@ -199,6 +199,53 @@ This is the **correct approach** for I2C register reads because:
 ```
 - So -> TXIS being set means both TXE is set **AND** the address has been acknowledged. TXE alone doesn't guarantee the slave is ready—TXIS does.
 ---
+## 5. Wait for Transmission Complete (TC) Before Next Action
+```rust
+// Wait for transmission complete
+while i2c1.isr.read().tc().bit_is_clear() {}
+```
+### What `TC == 1` confirms:
+* 🟢 **Transmission Complete:** The last byte (register address) has been fully transmitted.
+* 📤 **Ready for Next Step:** The master can now either send more data or initiate a repeated start for reading.
+* 📦 **Total:** 8 bits + ACK bit sent by hardware on the bus.
+
+![i2c_isr_menu.png](docs/screen_shot/i2c_isr_menu.png)
+
+![i2c_isr_tc_define.png](docs/screen_shot/i2c_isr_tc_define.png)
+
+### Another explaination: 
+  - TC Flag Behavior
+    - TC (Transmission Complete) is set when:
+        - ✅ All NBYTES have been transmitted
+        - ✅ The slave has acknowledged each byte
+        - ✅ No more data is being shifted out
+    - TC is independent of AUTOEND. It gets set regardless of the AUTOEND setting.
+  - AUTOEND vs Manual STOP Control
+
+    | Condition | What Happens |
+    |-----------|--------------|
+    | AUTOEND = 0 | Hardware does NOT automatically send STOP after TC. You must manually set CR2.STOP = 1 |
+    | AUTOEND = 1 | Hardware automatically sends STOP when TC is set (no manual action needed) |
+
+Stage 1 (Write):
+1. START + address broadcast
+2. TXDR write (register address)
+3. TC is set → Transmission complete
+4. TC still set, but NO STOP sent (AUTOEND=0)
+5. CR2.START set again → Repeated START (not STOP!)
+
+Stage 2 (Read):
+1. Repeated START + address broadcast (read mode)
+2. RXDR read (receive data)
+3. TC is set → Transmission complete
+4. AUTOEND=1 → Hardware automatically sends STOP
+
+### Key Point
+  - TC being set ≠ STOP being sent. TC just means "all bytes are done." Whether STOP is sent depends on AUTOEND:
+      - AUTOEND=0: TC is set, but you need to manually trigger STOP
+      - AUTOEND=1: TC is set, and hardware automatically triggers STOP
+
+---
 ## 📌 Summary
 
 | Step | Code Responsible | Action Taken |
@@ -207,7 +254,7 @@ This is the **correct approach** for I2C register reads because:
 | **2. Wait** | `while txis().bit_is_clear()` | **Software** blocks until hardware confirms slave **ACK** and ready status. |
 | **3. Wait for ACK** | `while addr().bit_is_clear()` | **Software** blocks until slave acknowledges the address. |
 | **4. Send Register Address** | `txdr.write()` | **Hardware** automatically shifts out the register address byte and handles ACK/NACK. |
-
+| **5. Wait for Transmission Complete** | `while tc().bit_is_clear()` | **Software** blocks until the last byte has been fully transmitted. |
 > 💡 **Key Takeaway:** You don't manually shift out bits. Writing to `CR2` hands control off to the STM32 I2C hardware engine!
 
 ---
