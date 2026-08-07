@@ -3,7 +3,7 @@ target extended-remote localhost:3333
 
 # Initialize the monitoring so iprintln! macro output
 # is sent from the ITM port to itm.log
-monitor tpiu config internal itm.log uart off 8000000
+monitor tpiu config internal itm.log uart false 8000000
 
 # Enable the ITM stimilus port 0 for output
 monitor itm port 0 on
